@@ -5664,45 +5664,100 @@ window.checkAuthAndOpenJobPost = function() {
         };
 
         /* 追加: 本人確認用画像のプレビュー処理 */
-       window.handleBuyerIdImageUpload = function(e) {
-    const file = e.target.files[0];
-    if (!file) return;
+window._kycImageUploadTokens = window._kycImageUploadTokens || { buyer: 0, corp: 0 };
+
+window.processKycImageUpload = function(e, corporate) {
+    const input = e && e.target;
+    const key = corporate ? "corp" : "buyer";
+    const dataKey = corporate ? "corpIdImageData" : "buyerIdImageData";
+    const preview = document.getElementById(corporate ? "corp-id-preview" : "buyer-id-preview");
+    const box = document.getElementById(corporate ? "corp-id-preview-box" : "buyer-id-preview-box");
+    const token = ++window._kycImageUploadTokens[key];
+
+    window[dataKey] = null;
+    if (preview) preview.removeAttribute("src");
+    if (box) box.style.display = "none";
+
+    const fail = function(message) {
+        if (token !== window._kycImageUploadTokens[key]) return;
+        window[dataKey] = null;
+        if (preview) preview.removeAttribute("src");
+        if (box) box.style.display = "none";
+        if (input) input.value = "";
+        alert(message);
+    };
+
+    if (!input || !input.files || !input.files[0]) return;
+
+    const file = input.files[0];
+    if (!["image/jpeg", "image/png", "image/webp"].includes((file.type || "").toLowerCase())) {
+        fail("JPEG・PNG・WebP形式の画像を選択してください。");
+        return;
+    }
+    if (file.size <= 0 || file.size > 10 * 1024 * 1024) {
+        fail("画像は10MB以下のファイルを選択してください。");
+        return;
+    }
 
     const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = function(evt) {
-        const img = new Image();
-        img.src = evt.target.result;
-        img.onload = function() {
-            // キャンバスによる画像圧縮処理（最大幅600px）
-            const canvas = document.createElement('canvas');
-            const MAX_WIDTH = 600;
-            let width = img.width;
-            let height = img.height;
-
-            if (width > MAX_WIDTH) {
-                height *= MAX_WIDTH / width;
-                width = MAX_WIDTH;
-            }
-            canvas.width = width;
-            canvas.height = height;
-
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, width, height);
-
-            // 画質0.6の軽量なJPEG文字列に変換
-            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.6);
-
-            // プレビュー表示
-            const previewEl = document.getElementById('buyer-id-preview');
-            const boxEl = document.getElementById('buyer-id-preview-box');
-            if (previewEl) previewEl.src = compressedBase64;
-            if (boxEl) boxEl.style.display = 'flex';
-
-            // Firebase送信用にグローバル変数へ保存
-            window.buyerIdImageData = compressedBase64;
-        };
+    reader.onerror = function() {
+        fail("画像ファイルを読み込めませんでした。別の画像を選択してください。");
     };
+    reader.onload = function(evt) {
+        if (token !== window._kycImageUploadTokens[key]) return;
+
+        const img = new Image();
+        img.onerror = function() {
+            fail("画像を開けませんでした。別の画像を選択してください。");
+        };
+        img.onload = function() {
+            if (token !== window._kycImageUploadTokens[key]) return;
+            try {
+                if (!img.naturalWidth || !img.naturalHeight) {
+                    throw new Error("画像のサイズを確認できません。");
+                }
+
+                const scale = Math.min(1, 600 / img.naturalWidth, 600 / img.naturalHeight);
+                const qualities = [0.7, 0.6, 0.5, 0.4];
+
+                for (let shrink = 1; shrink >= 0.25; shrink *= 0.8) {
+                    const width = Math.max(1, Math.round(img.naturalWidth * scale * shrink));
+                    const height = Math.max(1, Math.round(img.naturalHeight * scale * shrink));
+                    const canvas = document.createElement("canvas");
+                    canvas.width = width;
+                    canvas.height = height;
+
+                    const context = canvas.getContext("2d");
+                    if (!context) throw new Error("画像の圧縮を開始できません。");
+                    context.drawImage(img, 0, 0, width, height);
+
+                    for (const quality of qualities) {
+                        const compressed = canvas.toDataURL("image/jpeg", quality);
+                        if (compressed.startsWith("data:image/jpeg;base64,") && compressed.length <= 500000) {
+                            if (token !== window._kycImageUploadTokens[key]) return;
+                            window[dataKey] = compressed;
+                            if (preview) preview.src = compressed;
+                            if (box) box.style.display = "flex";
+                            return;
+                        }
+                    }
+                }
+                throw new Error("画像を登録上限以内に圧縮できませんでした。別の画像を選択してください。");
+            } catch (error) {
+                fail(error.message || "画像の圧縮に失敗しました。");
+            }
+        };
+        img.src = evt.target.result;
+    };
+    reader.readAsDataURL(file);
+};
+
+window.handleBuyerIdImageUpload = function(e) {
+    window.processKycImageUpload(e, false);
+};
+
+window.handleCorpIdImageUpload = function(e) {
+    window.processKycImageUpload(e, true);
 };
 
 window.submitNewProduct = async function(e) {
