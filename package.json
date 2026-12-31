@@ -19,7 +19,7 @@
   },
   "homepage": "https://github.com/tomatonoso/homepage99#readme",
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^5.0.2",
-    "firebase": "^12.19.0"
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.5.1"
   }
 }
